@@ -55,9 +55,11 @@ const Sidebar = ({
     pinnedId,
     onPinParticipant,
     onUnpin,
+    captionsEnabled = false,
+    onToggleCaptions,
+    transcriptHistory = [],
 }) => {
     const [message, setMessage] = useState("");
-    const [transcriptionEnabled, setTranscriptionEnabled] = useState(true);
     const [chatMessages, setChatMessages] = useState([]);
     const [searchQuery, setSearchQuery] = useState("");
     const [showAll, setShowAll] = useState(false);
@@ -727,32 +729,36 @@ const Sidebar = ({
                                             AI Transcription
                                         </p>
                                         <p className="text-xs text-slate-400 mt-0.5">
-                                            Live captions enabled
+                                            {captionsEnabled ? "Live captions enabled" : "Live captions paused"}
                                         </p>
                                     </div>
                                     <button
-                                        onClick={() =>
-                                            setTranscriptionEnabled(
-                                                !transcriptionEnabled,
-                                            )
-                                        }
-                                        className={`w-14 h-7 rounded-full flex items-center px-1 cursor-pointer ${transcriptionEnabled ? "bg-[#0f2a78]" : "bg-slate-300"}`}
+                                        onClick={() => onToggleCaptions?.()}
+                                        className={`w-14 h-7 rounded-full flex items-center px-1 cursor-pointer ${captionsEnabled ? "bg-[#0f2a78]" : "bg-slate-300"}`}
                                     >
                                         <div
-                                            className={`w-5 h-5 rounded-full bg-white transition-transform ${transcriptionEnabled ? "translate-x-7" : ""}`}
+                                            className={`w-5 h-5 rounded-full bg-white transition-transform ${captionsEnabled ? "translate-x-7" : ""}`}
                                         ></div>
                                     </button>
                                 </div>
-                                {transcriptionEnabled && (
-                                    <div className="space-y-3 overflow-y-auto max-h-[300px]">
-                                        <div className="bg-slate-50 border border-slate-100 rounded-2xl p-4">
-                                            <p className="text-sm text-slate-700">
-                                                <span className="font-semibold">
-                                                    Rahul:
-                                                </span>{" "}
-                                                Let's begin.
-                                            </p>
-                                        </div>
+                                {captionsEnabled && (
+                                    <div className="space-y-2.5 overflow-y-auto max-h-[300px]">
+                                        {transcriptHistory.length === 0 ? (
+                                            <div className="bg-slate-50 border border-slate-100 rounded-2xl p-4 text-xs text-slate-400 text-center">
+                                                Listening for speech... Captions will appear here as participants speak.
+                                            </div>
+                                        ) : (
+                                            transcriptHistory.map((item) => (
+                                                <div key={item.id} className="bg-slate-50 border border-slate-100 rounded-2xl p-3.5">
+                                                    <p className="text-sm text-slate-700">
+                                                        <span className="font-semibold">
+                                                            {item.sender}:
+                                                        </span>{" "}
+                                                        {item.text}
+                                                    </p>
+                                                </div>
+                                            ))
+                                        )}
                                     </div>
                                 )}
                             </div>

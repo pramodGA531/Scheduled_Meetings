@@ -7,6 +7,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "react-hot-toast";
 import { Room, RoomEvent, Track, VideoPresets } from "livekit-client";
 import { startScreenShare, stopScreenShare } from "../../api/meeting.js";
+import { useLiveCaptions } from "../../hooks/useLiveCaptions.js";
 
 const apiBaseUrl = import.meta.env.VITE_MICROSERVICE_URL || "";
 // Derive WebSocket base URL from SDK apiBaseUrl (when embedded) or current browser host
@@ -64,6 +65,32 @@ const getSimulatedBotRoster = (count) => {
     });
 };
 
+// Always-mounted audio element for a remote LiveKit audio track so audio
+// continues playing even when the participant's camera/video tile is unmounted.
+const RemoteAudioTrackPlayer = ({ track, peerId, sid }) => {
+    const audioRef = useRef(null);
+
+    useEffect(() => {
+        const el = audioRef.current;
+        if (!el || !track) return;
+        track.attach(el);
+        el.play?.().catch(() => {});
+        return () => {
+            track.detach(el);
+        };
+    }, [track]);
+
+    return (
+        <audio
+            ref={audioRef}
+            autoPlay
+            playsInline
+            data-peer-id={peerId}
+            data-track-sid={sid}
+        />
+    );
+};
+
 const Meeting = () => {
     const [showHandRaise, setShowHandRaise] = useState(false);
     const [showParticipants, setShowParticipants] = useState(false);
@@ -110,6 +137,11 @@ const Meeting = () => {
     const isChatOpenRef = useRef(false);
     const [activeSpeakers, setActiveSpeakers] = useState([]);
     const [localConnectionQuality, setLocalConnectionQuality] = useState(null);
+    const [captionsEnabled, setCaptionsEnabled] = useState(false);
+    const [activeCaptions, setActiveCaptions] = useState([]);
+    const [transcriptHistory, setTranscriptHistory] = useState([]);
+    const captionTimersRef = useRef({});
+    const upsertCaptionRef = useRef(null);
 
     const isChatOpen = showMenuPage && activeMenu === "chat";
     useEffect(() => {
@@ -133,6 +165,7 @@ const Meeting = () => {
     useEffect(() => {
         const unlockAudio = () => {
             getAudioContext();
+            lkRoomRef.current?.startAudio?.().catch(() => {});
         };
         window.addEventListener("pointerdown", unlockAudio, { capture: true, passive: true });
         window.addEventListener("keydown", unlockAudio, { capture: true, passive: true });
@@ -323,6 +356,7 @@ const Meeting = () => {
 
     const [roomPeers, setRoomPeers] = useState({});
     const [remoteStreams, setRemoteStreams] = useState([]);
+    const [remoteAudioTracks, setRemoteAudioTracks] = useState([]);
     const [liveParticipants, setLiveParticipants] = useState([]);
     // Simulated bots state (commented out for production / non-test runs)
     // const [simulatedBots, setSimulatedBots] = useState(() => getSimulatedBotRoster(3));
@@ -585,7 +619,12 @@ const Meeting = () => {
 
         const tracks = [];
         participant.trackPublications.forEach(pub => {
-            if (pub.track && pub.track.mediaStreamTrack) {
+            if (
+                pub.kind === Track.Kind.Video &&
+                pub.source !== Track.Source.ScreenShare &&
+                pub.track &&
+                pub.track.mediaStreamTrack
+            ) {
                 tracks.push(pub.track.mediaStreamTrack);
             }
         });
@@ -629,6 +668,95 @@ const Meeting = () => {
     };
 
     // LiveKit SFU setup and event routing
+    const upsertCaption = ({ senderId, senderName, text, isFinal, timestamp }) => {
+        const cleanText = (text || "").trim();
+        if (!cleanText) return;
+        const cleanSender = (senderName || "Participant").replace(/_[a-zA-Z0-9]{5}$/, "");
+
+        setActiveCaptions(prev => {
+            const idx = prev.findIndex(c => c.senderId === senderId && !c.isFinal);
+            const entry = {
+                id: `${senderId}-${timestamp}`,
+                senderId,
+                sender: cleanSender,
+                text: cleanText,
+                isFinal,
+                timestamp,
+            };
+            const next = idx >= 0
+                ? prev.map((c, i) => (i === idx ? entry : c))
+                : [...prev.filter(c => c.senderId !== senderId), entry];
+            return next.slice(-2);
+        });
+
+        if (captionTimersRef.current[senderId]) {
+            clearTimeout(captionTimersRef.current[senderId]);
+        }
+        if (isFinal) {
+            setTranscriptHistory(prev => [
+                ...prev.slice(-199),
+                {
+                    id: `${senderId}-${timestamp}-${Math.random().toString(36).slice(2, 6)}`,
+                    senderId,
+                    sender: cleanSender,
+                    text: cleanText,
+                    timestamp,
+                },
+            ]);
+            captionTimersRef.current[senderId] = setTimeout(() => {
+                setActiveCaptions(prev => prev.filter(c => c.senderId !== senderId || !c.isFinal));
+                delete captionTimersRef.current[senderId];
+            }, 4500);
+        }
+    };
+    useEffect(() => {
+        upsertCaptionRef.current = upsertCaption;
+    });
+
+    const handleLocalTranscript = ({ text, isFinal }) => {
+        const now = Date.now();
+        upsertCaption({
+            senderId: userId,
+            senderName: `${displayName || "You"} (You)`,
+            text,
+            isFinal,
+            timestamp: now,
+        });
+
+        if (lkRoomRef.current && lkRoomRef.current.state === "connected") {
+            const payload = JSON.stringify({
+                type: "caption",
+                userId,
+                sender: displayName || participantName || "Participant",
+                text,
+                isFinal,
+                timestamp: now,
+            });
+            const encoded = new TextEncoder().encode(payload);
+            lkRoomRef.current.localParticipant.publishData(encoded, { reliable: isFinal });
+        }
+    };
+
+    const { isSupported: captionsSupported, error: captionError } = useLiveCaptions({
+        enabled: captionsEnabled,
+        isMicOn,
+        onTranscript: handleLocalTranscript,
+    });
+
+    useEffect(() => {
+        if (captionError === "not-allowed" || captionError === "service-not-allowed") {
+            toast.error("Speech recognition permission was blocked by your browser.");
+        }
+    }, [captionError]);
+
+    const toggleCaptions = () => {
+        const next = !captionsEnabled;
+        setCaptionsEnabled(next);
+        if (next && !captionsSupported) {
+            toast("Your browser doesn't support local speech recognition; you'll still see captions from others.");
+        }
+    };
+
     const handleReaction = (emoji) => {
         if (!lkRoomRef.current) return;
         const payload = JSON.stringify({ type: "reaction", emoji, sender: participantName });
@@ -798,7 +926,14 @@ const Meeting = () => {
                         };
 
                         room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
-                            if (track.source === Track.Source.ScreenShare) {
+                            if (track.kind === Track.Kind.Audio) {
+                                const sid = publication.trackSid || track.sid || `${participant.identity}-${track.source}`;
+                                setRemoteAudioTracks(prev => {
+                                    const filtered = prev.filter(item => item.sid !== sid);
+                                    return [...filtered, { sid, peerId: participant.identity, track }];
+                                });
+                                syncMediaState(publication, participant);
+                            } else if (track.source === Track.Source.ScreenShare) {
                                 const stream = new MediaStream([track.mediaStreamTrack]);
                                 setScreenStream(stream);
                                 setIsAnotherUserSharing(true);
@@ -814,7 +949,10 @@ const Meeting = () => {
                             }
                         });
                         room.on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
-                            if (track.source === Track.Source.ScreenShare) {
+                            if (track.kind === Track.Kind.Audio) {
+                                const sid = publication.trackSid || track.sid || `${participant.identity}-${track.source}`;
+                                setRemoteAudioTracks(prev => prev.filter(item => item.sid !== sid && item.track !== track));
+                            } else if (track.source === Track.Source.ScreenShare) {
                                 setScreenStream(null);
                                 setIsAnotherUserSharing(false);
                                 setScreenSharer(null);
@@ -835,6 +973,7 @@ const Meeting = () => {
                         room.on(RoomEvent.ParticipantDisconnected, (participant) => {
                             delete remoteStreamsRef.current[participant.identity];
                             setRemoteStreams(prev => prev.filter(item => item.peerId !== participant.identity));
+                            setRemoteAudioTracks(prev => prev.filter(item => item.peerId !== participant.identity));
                             setRoomPeers(prev => {
                                 const next = { ...prev };
                                 delete next[participant.identity];
@@ -868,6 +1007,14 @@ const Meeting = () => {
                                     if (participant) {
                                         showReactionOnVideoCard(participant.identity, data.emoji);
                                     }
+                                } else if (data.type === "caption" && data.text) {
+                                    upsertCaptionRef.current?.({
+                                        senderId: participant?.identity || data.userId || "remote",
+                                        senderName: participant?.name || data.sender || "Participant",
+                                        text: data.text,
+                                        isFinal: Boolean(data.isFinal),
+                                        timestamp: data.timestamp || Date.now(),
+                                    });
                                 }
                             } catch {
                                 // Ignore malformed data channel packets
@@ -876,6 +1023,7 @@ const Meeting = () => {
 
                         // 2. Connect to LiveKit SFU Server
                         await room.connect(livekitUrl, livekitToken);
+                        room.startAudio?.().catch(() => {});
                         console.log("LiveKit Room Connected:", room.name);
 
                         // 4. Publish local audio/video tracks
@@ -1598,6 +1746,12 @@ const Meeting = () => {
             />
 
             <main className="flex-1 flex min-h-0 overflow-hidden relative bg-[#f5f5f7]">
+                {/* Dedicated remote audio renderer (independent of camera/video tile state) */}
+                <div className="hidden" aria-hidden="true" data-testid="remote-audio-renderer">
+                    {remoteAudioTracks.map(({ sid, peerId, track }) => (
+                        <RemoteAudioTrackPlayer key={sid} sid={sid} peerId={peerId} track={track} />
+                    ))}
+                </div>
                 
 
 
@@ -1679,7 +1833,33 @@ const Meeting = () => {
                     pinnedId={pinnedId}
                     onPinParticipant={handlePinParticipant}
                     onUnpin={handleUnpin}
+                    captionsEnabled={captionsEnabled}
+                    onToggleCaptions={toggleCaptions}
+                    transcriptHistory={transcriptHistory}
                 />
+
+                {/* LIVE CAPTIONS OVERLAY */}
+                {captionsEnabled && activeCaptions.length > 0 && (
+                    <div
+                        className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 w-[min(92%,680px)] pointer-events-none flex flex-col gap-1.5 items-center"
+                        aria-live="polite"
+                        data-testid="live-captions-overlay"
+                    >
+                        {activeCaptions.map((cap) => (
+                            <div
+                                key={cap.id}
+                                className="bg-[#1d1d1f]/85 backdrop-blur-md text-white px-4 py-2 rounded-xl shadow-lg border border-white/10 text-center max-w-full"
+                            >
+                                <span className="text-xs font-semibold text-[#60a5fa] mr-1.5">
+                                    {cap.sender}:
+                                </span>
+                                <span className={`text-sm leading-snug ${cap.isFinal ? "text-white" : "text-white/80 italic"}`}>
+                                    {cap.text}
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                )}
 
                 <Sidebar
                     showHandRaise={showHandRaise}
@@ -1709,7 +1889,33 @@ const Meeting = () => {
                     pinnedId={pinnedId}
                     onPinParticipant={handlePinParticipant}
                     onUnpin={handleUnpin}
+                    captionsEnabled={captionsEnabled}
+                    onToggleCaptions={toggleCaptions}
+                    transcriptHistory={transcriptHistory}
                 />
+
+                {/* LIVE CAPTIONS OVERLAY */}
+                {captionsEnabled && activeCaptions.length > 0 && (
+                    <div
+                        className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 w-[min(92%,680px)] pointer-events-none flex flex-col gap-1.5 items-center"
+                        aria-live="polite"
+                        data-testid="live-captions-overlay"
+                    >
+                        {activeCaptions.map((cap) => (
+                            <div
+                                key={cap.id}
+                                className="bg-[#1d1d1f]/85 backdrop-blur-md text-white px-4 py-2 rounded-xl shadow-lg border border-white/10 text-center max-w-full"
+                            >
+                                <span className="text-xs font-semibold text-[#60a5fa] mr-1.5">
+                                    {cap.sender}:
+                                </span>
+                                <span className={`text-sm leading-snug ${cap.isFinal ? "text-white" : "text-white/80 italic"}`}>
+                                    {cap.text}
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                )}
 
                 {/* EMOJI RAIN OVERLAY */}
                 <div className="absolute inset-0 pointer-events-none z-[9999] overflow-hidden">
@@ -1759,6 +1965,8 @@ const Meeting = () => {
                 setActiveMenu={setActiveMenu}
                 unreadChatCount={unreadChatCount}
                 onReaction={handleReaction}
+                captionsEnabled={captionsEnabled}
+                onToggleCaptions={toggleCaptions}
             />
 
             {/* 🪟 ADJUST VIEW (LAYOUT & TILES MODAL) */}

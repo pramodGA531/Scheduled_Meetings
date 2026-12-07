@@ -36,3 +36,4 @@ venv/
 env/
 .venv/
 explore_script.py
+code_analysis.json

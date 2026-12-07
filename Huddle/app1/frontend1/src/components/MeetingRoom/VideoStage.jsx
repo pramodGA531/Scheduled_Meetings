@@ -70,7 +70,7 @@ export const ParticipantVideo = ({ isLocal, localVideoRef, stream, isVideoOn }) 
         <video
             ref={videoElementRef}
             autoPlay
-            muted={isLocal}
+            muted
             playsInline
             className="absolute inset-0 w-full h-full object-cover object-[center_20%] z-0 transform -scale-x-100"
         />

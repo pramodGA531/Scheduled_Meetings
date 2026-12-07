@@ -92,6 +92,8 @@ const Footer = ({
     setActiveMenu,
     unreadChatCount = 0,
     onReaction,
+    captionsEnabled = false,
+    onToggleCaptions,
 }) => {
     const [isKickDialogOpen, setIsKickDialogOpen] = useState(false);
     const [isHostControlsOpen, setIsHostControlsOpen] = useState(false);
@@ -359,6 +361,26 @@ const Footer = ({
                         }
                     >
                         <HandRaiseIcon size={18} />
+                    </span>
+                </button>
+
+                {/* 4.5 LIVE CAPTIONS (CC) */}
+                <button
+                    onClick={() => {
+                        triggerPop("captions");
+                        onToggleCaptions?.();
+                    }}
+                    className={`group w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all duration-200 active:scale-90 cursor-pointer border text-xs font-bold tracking-tight ${
+                        captionsEnabled
+                            ? "bg-[#0066cc] text-white border-transparent shadow-sm shadow-[#0066cc]/25"
+                            : "bg-white hover:bg-slate-50 text-[#1d1d1f] border-[#e0e0e0] shadow-xs hover:shadow-sm"
+                    }`}
+                    title={captionsEnabled ? "Turn off live captions" : "Turn on live captions"}
+                    aria-pressed={captionsEnabled}
+                    data-testid="toggle-captions-btn"
+                >
+                    <span key={`captions-${popCounts.captions || 0}`} className={popCounts.captions ? "animate-icon-pop inline-flex" : "inline-flex"}>
+                        CC
                     </span>
                 </button>
 

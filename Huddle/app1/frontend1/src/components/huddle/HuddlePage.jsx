@@ -29,7 +29,7 @@ export default function HuddlePage() {
   const [ongoingFilter, setOngoingFilter] = useState("All");
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [selectedMeetings, setSelectedMeetings] = useState(new Set());
-  const [showTranscript, setShowTranscript] = useState(false);
+  const [selectedTranscriptSession, setSelectedTranscriptSession] = useState(null);
   const [showSummary, setShowSummary] = useState(false);
   const [dbMeetings, setDbMeetings] = useState([]);
 
@@ -273,7 +273,7 @@ export default function HuddlePage() {
                     <SessionCard
                       key={s.id}
                       session={s}
-                      onOpenTranscript={() => setShowTranscript(true)}
+                      onOpenTranscript={(sessionObj) => setSelectedTranscriptSession(sessionObj || s)}
                       onOpenSummary={() => setShowSummary(true)}
                       onRefresh={() => setRefreshTrigger((prev) => prev + 1)}
                       isSelected={selectedMeetings.has(s.id)}
@@ -334,8 +334,11 @@ export default function HuddlePage() {
         </DialogContent>
       </Dialog>
 
-      {showTranscript && (
-        <TranscriptModal closeTranscript={() => setShowTranscript(false)} />
+      {selectedTranscriptSession && (
+        <TranscriptModal
+          session={selectedTranscriptSession}
+          closeTranscript={() => setSelectedTranscriptSession(null)}
+        />
       )}
       {showSummary && (
         <AISummaryCard closeCard={() => setShowSummary(false)} />

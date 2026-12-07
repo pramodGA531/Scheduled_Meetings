@@ -87,7 +87,8 @@ export function useLiveCaptions({
 
                 if (cleanFinal) {
                     onTranscriptRef.current?.({ text: cleanFinal, isFinal: true });
-                } else if (cleanInterim) {
+                }
+                if (cleanInterim) {
                     onTranscriptRef.current?.({ text: cleanInterim, isFinal: false });
                 }
             };

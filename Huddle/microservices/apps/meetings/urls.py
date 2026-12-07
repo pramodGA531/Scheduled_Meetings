@@ -30,6 +30,7 @@ urlpatterns = [
 
     # --- Real-Time Messaging ---
     path("chat/<str:meeting_id>/", meeting_views.ChatMessageView.as_view(), name="api_chat"),
+    path("transcript/<str:meeting_id>/", meeting_views.TranscriptView.as_view(), name="api_transcript"),
 
     # --- Participant State ---
     path("meetings/participant/<uuid:meeting_id>/<uuid:user_id>/", meeting_views.ParticipantStateView.as_view(), name="api_cbv_get_participant"),

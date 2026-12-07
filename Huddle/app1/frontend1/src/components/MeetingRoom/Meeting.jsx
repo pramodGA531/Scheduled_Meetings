@@ -136,6 +136,8 @@ const Meeting = () => {
     const [unreadChatCount, setUnreadChatCount] = useState(0);
     const isChatOpenRef = useRef(false);
     const [activeSpeakers, setActiveSpeakers] = useState([]);
+    const activeSpeakersRef = useRef([]);
+    const lastLocalActiveAtRef = useRef(0);
     const [localConnectionQuality, setLocalConnectionQuality] = useState(null);
     const [captionsEnabled, setCaptionsEnabled] = useState(false);
     const [activeCaptions, setActiveCaptions] = useState([]);
@@ -693,16 +695,27 @@ const Meeting = () => {
             clearTimeout(captionTimersRef.current[senderId]);
         }
         if (isFinal) {
-            setTranscriptHistory(prev => [
-                ...prev.slice(-199),
-                {
-                    id: `${senderId}-${timestamp}-${Math.random().toString(36).slice(2, 6)}`,
-                    senderId,
-                    sender: cleanSender,
-                    text: cleanText,
-                    timestamp,
-                },
-            ]);
+            setTranscriptHistory(prev => {
+                const last = prev[prev.length - 1];
+                if (
+                    last &&
+                    last.senderId === senderId &&
+                    last.text.trim().toLowerCase() === cleanText.toLowerCase() &&
+                    Math.abs((timestamp || 0) - (last.timestamp || 0)) < 5000
+                ) {
+                    return prev;
+                }
+                return [
+                    ...prev.slice(-199),
+                    {
+                        id: `${senderId}-${timestamp}-${Math.random().toString(36).slice(2, 6)}`,
+                        senderId,
+                        sender: cleanSender,
+                        text: cleanText,
+                        timestamp,
+                    },
+                ];
+            });
         }
         captionTimersRef.current[senderId] = setTimeout(() => {
             setActiveCaptions(prev => prev.filter(c => c.senderId !== senderId));
@@ -715,6 +728,20 @@ const Meeting = () => {
 
     const handleLocalTranscript = ({ text, isFinal }) => {
         const now = Date.now();
+        const localIdentity = lkRoomRef.current?.localParticipant?.identity;
+        const speakers = activeSpeakersRef.current;
+        const isLocalSpeaking =
+            speakers.includes(userId) || (localIdentity && speakers.includes(localIdentity));
+        const hasRemoteSpeaker = speakers.some(
+            (id) => id !== userId && id !== localIdentity
+        );
+
+        // Suppress local recognition when a remote participant is actively speaking
+        // and the local mic has not been active recently (prevents speaker bleed).
+        if (hasRemoteSpeaker && !isLocalSpeaking && now - lastLocalActiveAtRef.current > 1500) {
+            return;
+        }
+
         upsertCaption({
             senderId: userId,
             senderName: `${displayName || "You"} (You)`,
@@ -735,10 +762,21 @@ const Meeting = () => {
             const encoded = new TextEncoder().encode(payload);
             lkRoomRef.current.localParticipant.publishData(encoded, { reliable: isFinal });
         }
+
+        if (isFinal && meetingId) {
+            microserviceApi
+                .post(`/api/transcript/${meetingId}/`, {
+                    sender_id: userId,
+                    sender: displayName || participantName || "Participant",
+                    text,
+                    timestamp: now,
+                })
+                .catch(() => { });
+        }
     };
 
     const { isSupported: captionsSupported, error: captionError } = useLiveCaptions({
-        enabled: captionsEnabled,
+        enabled: true,
         isMicOn,
         onTranscript: handleLocalTranscript,
     });
@@ -994,7 +1032,13 @@ const Meeting = () => {
                             });
                         });
                         room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
-                            setActiveSpeakers(speakers.map(s => s.identity));
+                            const ids = speakers.map(s => s.identity);
+                            activeSpeakersRef.current = ids;
+                            const localIdentity = room.localParticipant?.identity;
+                            if (ids.includes(userId) || (localIdentity && ids.includes(localIdentity))) {
+                                lastLocalActiveAtRef.current = Date.now();
+                            }
+                            setActiveSpeakers(ids);
                         });
                         room.on(RoomEvent.ConnectionQualityChanged, (quality, participant) => {
                             if (participant === room.localParticipant) {
@@ -1849,29 +1893,6 @@ const Meeting = () => {
                     transcriptHistory={transcriptHistory}
                 />
 
-                {/* LIVE CAPTIONS OVERLAY */}
-                {captionsEnabled && activeCaptions.length > 0 && (
-                    <div
-                        className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 w-[min(92%,680px)] pointer-events-none flex flex-col gap-1.5 items-center"
-                        aria-live="polite"
-                        data-testid="live-captions-overlay"
-                    >
-                        {activeCaptions.map((cap) => (
-                            <div
-                                key={cap.id}
-                                className="bg-[#1d1d1f]/85 backdrop-blur-md text-white px-4 py-2 rounded-xl shadow-lg border border-white/10 text-center max-w-full"
-                            >
-                                <span className="text-xs font-semibold text-[#60a5fa] mr-1.5">
-                                    {cap.sender}:
-                                </span>
-                                <span className={`text-sm leading-snug ${cap.isFinal ? "text-white" : "text-white/80 italic"}`}>
-                                    {cap.text}
-                                </span>
-                            </div>
-                        ))}
-                    </div>
-                )}
-
                 <Sidebar
                     showHandRaise={showHandRaise}
                     setShowHandRaise={setShowHandRaise}
@@ -1914,7 +1935,7 @@ const Meeting = () => {
                     >
                         {activeCaptions.map((cap) => (
                             <div
-                                key={cap.id}
+                                key={cap.senderId}
                                 className="bg-[#1d1d1f]/85 backdrop-blur-md text-white px-4 py-2 rounded-xl shadow-lg border border-white/10 text-center max-w-full"
                             >
                                 <span className="text-xs font-semibold text-[#60a5fa] mr-1.5">

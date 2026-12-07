@@ -1,3 +1,4 @@
+import json
 import random
 import string
 from uuid import UUID
@@ -24,7 +25,8 @@ from .models import (
      MeetingParticipant,
      MeetingSession,
      ParticipantSession,
-     ParticipantState
+     ParticipantState,
+     Transcript
  )
 from .livekit_utils import (
     generate_join_token,
@@ -1060,3 +1062,98 @@ Meeting Team
             {"message": "Invitation sent successfully", "meeting_link": meeting_link},
             status=status.HTTP_200_OK
         )
+
+
+class TranscriptView(APIView):
+    permission_classes = [HasAPIKey]
+
+    def get(self, request, meeting_id):
+        meeting = get_meeting_by_identifier(meeting_id)
+        if not meeting:
+            return Response({"error": "Meeting not found"}, status=status.HTTP_404_NOT_FOUND)
+
+        transcript_rows = Transcript.objects.filter(
+            meeting_session__meeting=meeting
+        ).order_by("created_at")
+
+        entries = []
+        for row in transcript_rows:
+            try:
+                parsed = json.loads(row.transcript_text or "[]")
+                if isinstance(parsed, list):
+                    entries.extend(parsed)
+            except (TypeError, ValueError):
+                continue
+
+        return Response({
+            "meeting_id": str(meeting.id),
+            "title": meeting.title,
+            "transcripts": entries,
+        })
+
+    def post(self, request, meeting_id):
+        meeting = get_meeting_by_identifier(meeting_id)
+        if not meeting:
+            return Response({"error": "Meeting not found"}, status=status.HTTP_404_NOT_FOUND)
+
+        text = (request.data.get("text") or "").strip()
+        if not text:
+            return Response({"error": "text is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        sender_id = str(request.data.get("sender_id") or request.data.get("user_id") or "")
+        sender = (request.data.get("sender") or "Participant").strip() or "Participant"
+        timestamp = request.data.get("timestamp")
+
+        session = (
+            MeetingSession.objects.filter(meeting=meeting)
+            .order_by("-session_number", "-created_at")
+            .first()
+        )
+        if not session:
+            session = MeetingSession.objects.create(
+                meeting=meeting,
+                session_number=1,
+                status=meeting.status or "active",
+                started_at=timezone.now(),
+            )
+
+        transcript_obj, _ = Transcript.objects.get_or_create(
+            meeting_session=session,
+            generated_by="web_speech",
+            defaults={
+                "language": "en-US",
+                "transcript_text": "[]",
+                "processing_status": "LIVE",
+            },
+        )
+
+        try:
+            entries = json.loads(transcript_obj.transcript_text or "[]")
+            if not isinstance(entries, list):
+                entries = []
+        except (TypeError, ValueError):
+            entries = []
+
+        # Deduplicate identical consecutive entries from the same sender within 5s
+        if entries:
+            last = entries[-1]
+            same_sender = str(last.get("sender_id") or "") == sender_id
+            same_text = (last.get("text") or "").strip().lower() == text.lower()
+            close_in_time = (
+                isinstance(timestamp, (int, float))
+                and isinstance(last.get("timestamp"), (int, float))
+                and abs(timestamp - last.get("timestamp")) < 5000
+            )
+            if same_sender and same_text and close_in_time:
+                return Response({"status": "deduplicated"}, status=status.HTTP_200_OK)
+
+        entries.append({
+            "sender_id": sender_id,
+            "sender": sender,
+            "text": text,
+            "timestamp": timestamp,
+        })
+        transcript_obj.transcript_text = json.dumps(entries[-2000:])
+        transcript_obj.save(update_fields=["transcript_text"])
+
+        return Response({"status": "saved"}, status=status.HTTP_201_CREATED)

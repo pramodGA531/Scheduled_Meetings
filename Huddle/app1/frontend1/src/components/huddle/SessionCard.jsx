@@ -1,8 +1,8 @@
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import { Share2, Sparkles, FileText, Play } from "lucide-react";
+import { Share2, Sparkles, FileText } from "lucide-react";
 
-export default function SessionCard({ session, isSelected, onToggleSelect, onOpenTranscript, onOpenSummary }) {
+export default function SessionCard({ session, isSelected, onToggleSelect, onOpenTranscript }) {
   const navigate = useNavigate();
 
   return (
@@ -131,8 +131,10 @@ export default function SessionCard({ session, isSelected, onToggleSelect, onOpe
         {session.status === "Completed" && (
           <div className="flex items-center gap-2 flex-wrap pt-1">
             <button
-              onClick={() => onOpenSummary(session)}
-              className="h-8 px-3 rounded-lg bg-indigo-50/70 hover:bg-indigo-100/80 text-[#162B66] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+              type="button"
+              disabled
+              aria-disabled="true"
+              className="h-8 px-3 rounded-lg bg-indigo-50/70 text-[#162B66] text-xs font-medium flex items-center gap-1.5 opacity-50 cursor-not-allowed"
             >
               <Sparkles className="w-3.5 h-3.5" />
               AI Summary
@@ -144,13 +146,6 @@ export default function SessionCard({ session, isSelected, onToggleSelect, onOpe
             >
               <FileText className="w-3.5 h-3.5 text-slate-500" />
               View Transcript
-            </button>
-
-            <button
-              className="h-8 px-3 rounded-lg bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Play className="w-3.5 h-3.5 text-slate-500" />
-              View Recording
             </button>
           </div>
         )}

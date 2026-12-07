@@ -137,6 +137,7 @@ const Meeting = () => {
     const isChatOpenRef = useRef(false);
     const [activeSpeakers, setActiveSpeakers] = useState([]);
     const [localConnectionQuality, setLocalConnectionQuality] = useState(null);
+    const [isRoomConnected, setIsRoomConnected] = useState(false);
     const [captionsEnabled, setCaptionsEnabled] = useState(false);
     const [activeCaptions, setActiveCaptions] = useState([]);
     const [transcriptHistory, setTranscriptHistory] = useState([]);
@@ -738,16 +739,16 @@ const Meeting = () => {
     };
 
     const { isSupported: captionsSupported, error: captionError } = useLiveCaptions({
-        enabled: captionsEnabled,
+        enabled: isRoomConnected,
         isMicOn,
         onTranscript: handleLocalTranscript,
     });
 
     useEffect(() => {
-        if (captionError === "not-allowed" || captionError === "service-not-allowed") {
+        if (captionsEnabled && (captionError === "not-allowed" || captionError === "service-not-allowed")) {
             toast.error("Speech recognition permission was blocked by your browser.");
         }
-    }, [captionError]);
+    }, [captionsEnabled, captionError]);
 
     const toggleCaptions = () => {
         const next = !captionsEnabled;
@@ -1023,6 +1024,11 @@ const Meeting = () => {
 
                         // 2. Connect to LiveKit SFU Server
                         await room.connect(livekitUrl, livekitToken);
+                        if (!active || room.state !== "connected") {
+                            room.disconnect().catch(() => {});
+                            return;
+                        }
+                        setIsRoomConnected(true);
                         room.startAudio?.().catch(() => {});
                         console.log("LiveKit Room Connected:", room.name);
 
@@ -1035,6 +1041,8 @@ const Meeting = () => {
                             toast.error("Microphone in use by another application.");
                         }
 
+                        if (!active || room.state !== "connected") return;
+
                         try {
                             await room.localParticipant.setCameraEnabled(initialVideo);
                         } catch (err) {
@@ -1042,6 +1050,8 @@ const Meeting = () => {
                             setIsVideoOn(false);
                             toast.error("Camera in use by another application.");
                         }
+
+                        if (!active || room.state !== "connected") return;
 
                         // Construct local MediaStream for UI video tag
                         const localStream = new MediaStream();
@@ -1080,6 +1090,7 @@ const Meeting = () => {
 
         return () => {
             active = false;
+            setIsRoomConnected(false);
             room.disconnect();
             if (lkRoomRef.current === room) {
                 lkRoomRef.current = null;

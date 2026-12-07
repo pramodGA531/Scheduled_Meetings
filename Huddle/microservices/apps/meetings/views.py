@@ -557,13 +557,39 @@ def get_all_participants(request, meeting_id):
         return JsonResponse({"data": []})
 
     meeting_uuid = str(meeting.id)
-    members_key = f"pstate_members:{meeting_uuid}"
-    members = cache.get(members_key) or set()
+    by_user = {}
 
-    data = []
-    for uid in members:
-        state = cache.get(_state_key(meeting_uuid, uid))
-        if state:
-            data.append(state)
+    try:
+        members_key = f"pstate_members:{meeting_uuid}"
+        members = cache.get(members_key) or set()
+        if isinstance(members, (set, list, tuple)):
+            for uid in members:
+                state = cache.get(_state_key(meeting_uuid, uid))
+                if isinstance(state, dict):
+                    uid_str = str(state.get("user_id") or uid)
+                    by_user[uid_str] = {
+                        "user_id": uid_str,
+                        "username": state.get("username") or "",
+                        "mic_on": bool(state.get("mic_on", True)),
+                        "video_on": bool(state.get("video_on", True)),
+                        "hand_raised": bool(state.get("hand_raised", False)),
+                    }
+    except Exception:
+        pass
 
-    return JsonResponse({"data": data})
+    try:
+        db_states = ParticipantState.objects.filter(meeting=meeting).select_related("user")
+        for ps in db_states:
+            uid_str = str(ps.user_id)
+            if uid_str not in by_user:
+                by_user[uid_str] = {
+                    "user_id": uid_str,
+                    "username": ps.username or (ps.user.name if ps.user else ""),
+                    "mic_on": bool(ps.mic_on),
+                    "video_on": bool(ps.video_on),
+                    "hand_raised": bool(ps.hand_raised),
+                }
+    except Exception:
+        pass
+
+    return JsonResponse({"data": list(by_user.values())})

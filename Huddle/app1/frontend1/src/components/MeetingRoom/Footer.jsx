@@ -155,13 +155,13 @@ const Footer = ({
     return (
         <footer
             aria-label="Meeting Controls Dock"
-            className="h-16 bg-[#f5f5f7]/85 backdrop-blur-[20px] backdrop-saturate-[180%] border-t border-[#e0e0e0] flex items-center justify-between px-3 sm:px-6 shrink-0 z-40 select-none w-full relative"
+            className="min-h-16 sm:h-16 py-2 sm:py-0 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-0 bg-[#f5f5f7]/85 backdrop-blur-[20px] backdrop-saturate-[180%] border-t border-[#e0e0e0] flex items-center justify-between px-2.5 sm:px-6 shrink-0 z-40 select-none w-full relative"
         >
             {/* LEFT SECTION (DESKTOP): BALANCED SPACER */}
             <div className="hidden sm:flex items-center w-28 lg:w-36 shrink-0" />
 
             {/* CENTER SECTION: PRIMARY FLOATING ISLAND CONTROLS */}
-            <div className="flex-1 lg:flex-none flex items-center justify-center gap-2 sm:gap-3">
+            <div className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 sm:gap-3 min-w-0">
                 {/* 1. MICROPHONE CONTROL (SPLIT BUTTON ON DESKTOP) */}
                 <div className={`relative flex items-center rounded-full border transition-all duration-200 active:scale-95 ${
                     isMicOn
@@ -500,7 +500,7 @@ const Footer = ({
                 {/* 8. LEAVE CALL BUTTON (ALWAYS VISIBLE & PROMINENT) */}
                 <button
                     onClick={handleLeave}
-                    className="group h-10 sm:h-11 px-4 sm:px-5 rounded-full flex items-center justify-center gap-2 bg-[#ff3b30] hover:bg-[#ff453a] active:scale-95 text-white font-medium text-xs sm:text-sm tracking-[-0.12px] shadow-sm shadow-[#ff3b30]/25 transition-all duration-200 cursor-pointer shrink-0"
+                    className="group h-9 sm:h-11 px-3.5 sm:px-5 rounded-full flex items-center justify-center gap-2 bg-[#ff3b30] hover:bg-[#ff453a] active:scale-95 text-white font-medium text-xs sm:text-sm tracking-[-0.12px] shadow-sm shadow-[#ff3b30]/25 transition-all duration-200 cursor-pointer shrink-0"
                     title="Leave meeting"
                 >
                     <PhoneOff size={16} strokeWidth={2} className="transition-transform duration-200 group-hover:-rotate-12" />

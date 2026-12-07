@@ -56,6 +56,7 @@ export function useLiveCaptions({
         }
 
         let blockedByPermission = false;
+        let consecutiveNetworkErrors = 0;
 
         const startRecognition = () => {
             if (!shouldRunRef.current || blockedByPermission) return;
@@ -67,6 +68,7 @@ export function useLiveCaptions({
             rec.lang = lang || (typeof navigator !== "undefined" && navigator.language) || "en-US";
 
             rec.onresult = (event) => {
+                consecutiveNetworkErrors = 0;
                 let interimText = "";
                 let finalText = "";
 
@@ -95,6 +97,12 @@ export function useLiveCaptions({
                 if (code === "not-allowed" || code === "service-not-allowed") {
                     blockedByPermission = true;
                     setError(code);
+                } else if (code === "network") {
+                    consecutiveNetworkErrors += 1;
+                    if (consecutiveNetworkErrors >= 2) {
+                        blockedByPermission = true;
+                        setError("network");
+                    }
                 } else if (code !== "no-speech" && code !== "aborted") {
                     setError(code || "speech-error");
                 }

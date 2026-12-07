@@ -74,7 +74,7 @@ const RemoteAudioTrackPlayer = ({ track, peerId, sid }) => {
         const el = audioRef.current;
         if (!el || !track) return;
         track.attach(el);
-        el.play?.().catch(() => {});
+        el.play?.().catch(() => { });
         return () => {
             track.detach(el);
         };
@@ -137,7 +137,6 @@ const Meeting = () => {
     const isChatOpenRef = useRef(false);
     const [activeSpeakers, setActiveSpeakers] = useState([]);
     const [localConnectionQuality, setLocalConnectionQuality] = useState(null);
-    const [isRoomConnected, setIsRoomConnected] = useState(false);
     const [captionsEnabled, setCaptionsEnabled] = useState(false);
     const [activeCaptions, setActiveCaptions] = useState([]);
     const [transcriptHistory, setTranscriptHistory] = useState([]);
@@ -158,7 +157,7 @@ const Meeting = () => {
             audioCtxRef.current = new AudioCtx();
         }
         if (audioCtxRef.current.state === "suspended") {
-            await audioCtxRef.current.resume().catch(() => {});
+            await audioCtxRef.current.resume().catch(() => { });
         }
         return audioCtxRef.current;
     };
@@ -166,7 +165,7 @@ const Meeting = () => {
     useEffect(() => {
         const unlockAudio = () => {
             getAudioContext();
-            lkRoomRef.current?.startAudio?.().catch(() => {});
+            lkRoomRef.current?.startAudio?.().catch(() => { });
         };
         window.addEventListener("pointerdown", unlockAudio, { capture: true, passive: true });
         window.addEventListener("keydown", unlockAudio, { capture: true, passive: true });
@@ -187,7 +186,7 @@ const Meeting = () => {
             oscillator.type = 'sine';
             oscillator.frequency.setValueAtTime(800, audioCtx.currentTime);
             oscillator.frequency.exponentialRampToValueAtTime(300, audioCtx.currentTime + 0.15);
-            
+
             gainNode.gain.setValueAtTime(0.5, audioCtx.currentTime);
             gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
 
@@ -212,7 +211,7 @@ const Meeting = () => {
             oscillator.type = 'sine';
             oscillator.frequency.setValueAtTime(500, audioCtx.currentTime);
             oscillator.frequency.exponentialRampToValueAtTime(1000, audioCtx.currentTime + 0.1);
-            
+
             gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
             gainNode.gain.linearRampToValueAtTime(0.5, audioCtx.currentTime + 0.05);
             gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.5);
@@ -233,7 +232,7 @@ const Meeting = () => {
             playBubbleSound();
             const id = Date.now().toString() + Math.random().toString();
             setChatToasts((prev) => [...prev, { ...msg, id }]);
-            
+
             if (!isChatOpenRef.current) {
                 setUnreadChatCount((prev) => prev + 1);
             }
@@ -455,7 +454,7 @@ const Meeting = () => {
                     action: "mute",
                     target_identity: targetUserId,
                     track_sid: audioTrackSid,
-                }).catch(() => {});
+                }).catch(() => { });
             } catch {
                 // Ignore synchronous dispatch errors
             }
@@ -611,7 +610,7 @@ const Meeting = () => {
 
     const updateRemoteParticipantStream = (participant) => {
         const identity = participant.identity;
-        
+
         let stream = remoteStreamsRef.current[identity];
         if (!stream) {
             stream = new MediaStream();
@@ -704,11 +703,11 @@ const Meeting = () => {
                     timestamp,
                 },
             ]);
-            captionTimersRef.current[senderId] = setTimeout(() => {
-                setActiveCaptions(prev => prev.filter(c => c.senderId !== senderId || !c.isFinal));
-                delete captionTimersRef.current[senderId];
-            }, 4500);
         }
+        captionTimersRef.current[senderId] = setTimeout(() => {
+            setActiveCaptions(prev => prev.filter(c => c.senderId !== senderId));
+            delete captionTimersRef.current[senderId];
+        }, isFinal ? 4500 : 5000);
     };
     useEffect(() => {
         upsertCaptionRef.current = upsertCaption;
@@ -739,14 +738,17 @@ const Meeting = () => {
     };
 
     const { isSupported: captionsSupported, error: captionError } = useLiveCaptions({
-        enabled: isRoomConnected,
+        enabled: captionsEnabled,
         isMicOn,
         onTranscript: handleLocalTranscript,
     });
 
     useEffect(() => {
-        if (captionsEnabled && (captionError === "not-allowed" || captionError === "service-not-allowed")) {
+        if (!captionsEnabled) return;
+        if (captionError === "not-allowed" || captionError === "service-not-allowed") {
             toast.error("Speech recognition permission was blocked by your browser.");
+        } else if (captionError === "network") {
+            toast.error("Local speech recognition is blocked by this browser (Brave disables Web Speech API by default). Use Chrome or Edge for your own captions.");
         }
     }, [captionsEnabled, captionError]);
 
@@ -763,7 +765,7 @@ const Meeting = () => {
         const payload = JSON.stringify({ type: "reaction", emoji, sender: participantName });
         const encoded = new TextEncoder().encode(payload);
         lkRoomRef.current.localParticipant.publishData(encoded, { reliable: true });
-        
+
         // Add locally
         addFloatingReaction(emoji, participantName);
         showReactionOnVideoCard(userId, emoji);
@@ -1025,11 +1027,10 @@ const Meeting = () => {
                         // 2. Connect to LiveKit SFU Server
                         await room.connect(livekitUrl, livekitToken);
                         if (!active || room.state !== "connected") {
-                            room.disconnect().catch(() => {});
+                            room.disconnect().catch(() => { });
                             return;
                         }
-                        setIsRoomConnected(true);
-                        room.startAudio?.().catch(() => {});
+                        room.startAudio?.().catch(() => { });
                         console.log("LiveKit Room Connected:", room.name);
 
                         // 4. Publish local audio/video tracks
@@ -1090,7 +1091,6 @@ const Meeting = () => {
 
         return () => {
             active = false;
-            setIsRoomConnected(false);
             room.disconnect();
             if (lkRoomRef.current === room) {
                 lkRoomRef.current = null;
@@ -1158,8 +1158,8 @@ const Meeting = () => {
                         try {
                             localStorage.setItem(`huddle_simulated_bots_${meetingId}`, String(count));
                         } catch {
-                    // Ignore storage read errors
-                }
+                            // Ignore storage read errors
+                        }
                         return;
                     }
 
@@ -1289,7 +1289,7 @@ const Meeting = () => {
                         const presenceName = msg.name || "Someone";
                         const isJoin = msg.event === "joined";
                         const presenceUid = `presence-${msg.user_id}-${msg.event}`;
-                        
+
                         setHandRaiseNotifications((prev) => {
                             // Check if a badge for this user & event is already active to prevent duplicates
                             if (prev.some((n) => n.uid === presenceUid)) return prev;
@@ -1690,7 +1690,7 @@ const Meeting = () => {
     };
 
     return (
-        <div className="h-screen w-screen bg-[#f4f4f5] flex flex-col overflow-hidden font-sans">
+        <div className="h-[100dvh] max-h-full w-full bg-[#f4f4f5] flex flex-col overflow-hidden font-sans">
 
             {/* ✋ HAND RAISE GHOST NOTIFICATIONS */}
             <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-50 flex flex-col-reverse items-center gap-3 pointer-events-none">
@@ -1763,7 +1763,7 @@ const Meeting = () => {
                         <RemoteAudioTrackPlayer key={sid} sid={sid} peerId={peerId} track={track} />
                     ))}
                 </div>
-                
+
 
 
                 {/* 💬 FLOATING CHAT TOASTS */}
@@ -1931,8 +1931,8 @@ const Meeting = () => {
                 {/* EMOJI RAIN OVERLAY */}
                 <div className="absolute inset-0 pointer-events-none z-[9999] overflow-hidden">
                     {floatingReactions.map(r => (
-                        <div 
-                            key={r.id} 
+                        <div
+                            key={r.id}
                             className={`absolute top-[100%] ${r.animClass || 'animate-emoji-float'} drop-shadow-lg`}
                             style={{
                                 left: `${r.left}%`,

@@ -117,8 +117,14 @@ const Meeting = () => {
     const [recordingTime, setRecordingTime] = useState(0);
     const [recordingStopped, setRecordingStopped] = useState(false);
 
-    const [isMicOn, setIsMicOn] = useState(true);
-    const [isVideoOn, setIsVideoOn] = useState(true);
+    const [searchParams] = useSearchParams();
+    const hasLobbyMic = searchParams.has("mic");
+    const lobbyMic = searchParams.get("mic") !== "false";
+    const hasLobbyVideo = searchParams.has("video");
+    const lobbyVideo = searchParams.get("video") !== "false";
+
+    const [isMicOn, setIsMicOn] = useState(hasLobbyMic ? lobbyMic : true);
+    const [isVideoOn, setIsVideoOn] = useState(hasLobbyVideo ? lobbyVideo : true);
     // ✅ Tracks every OTHER participant's mic state, keyed by user_id,
     // so each video box can show the real on/off icon instead of a hardcoded one.
     const [remoteMicStates, setRemoteMicStates] = useState({});
@@ -247,7 +253,6 @@ const Meeting = () => {
     const navigate = useNavigate();
     const { company, letter, api_key, meeting_id } = useParams();
     const meetingId = meeting_id || "b40842cc-954a-4bc1-a9da-9036a03e7657";
-    const [searchParams] = useSearchParams();
 
     // Load real logged in user state
     const currentUser = getCurrentUser();
@@ -886,21 +891,29 @@ const Meeting = () => {
             );
             const data = response.data.data;
             if (data) {
-                setIsMicOn(data.mic_on);
-                setIsVideoOn(data.video_on);
+                const resolvedMic = hasLobbyMic ? lobbyMic : data.mic_on;
+                const resolvedVideo = hasLobbyVideo ? lobbyVideo : data.video_on;
+                setIsMicOn(resolvedMic);
+                setIsVideoOn(resolvedVideo);
                 setIsHandRaised(false);
-                updateParticipantState(data.mic_on, data.video_on, false);
-                return data;
+                updateParticipantState(resolvedMic, resolvedVideo, false);
+                return { ...data, mic_on: resolvedMic, video_on: resolvedVideo };
             }
         } catch (error) {
             if (error.response && error.response.status === 404) {
                 console.log("New participant! Initializing local UI with default states.");
-                updateParticipantState(true, true, false);
+                const resolvedMic = hasLobbyMic ? lobbyMic : true;
+                const resolvedVideo = hasLobbyVideo ? lobbyVideo : true;
+                updateParticipantState(resolvedMic, resolvedVideo, false);
+                return { mic_on: resolvedMic, video_on: resolvedVideo };
             } else {
                 console.error("Failed to fetch participant state:", error);
             }
         }
-        return { mic_on: true, video_on: true };
+        return {
+            mic_on: hasLobbyMic ? lobbyMic : true,
+            video_on: hasLobbyVideo ? lobbyVideo : true,
+        };
     };
 
     const fetchParticipantStateRef = useRef(fetchParticipantState);
@@ -937,8 +950,8 @@ const Meeting = () => {
         const connectRoom = async () => {
             try {
                 // Fetch the initial state first to avoid state closure mismatch
-                let initialMic = true;
-                let initialVideo = true;
+                let initialMic = hasLobbyMic ? lobbyMic : true;
+                let initialVideo = hasLobbyVideo ? lobbyVideo : true;
                 try {
                     const initialState = await fetchParticipantStateRef.current();
                     initialMic = initialState.mic_on;

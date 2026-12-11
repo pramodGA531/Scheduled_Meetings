@@ -340,7 +340,7 @@ export default function MeetingLobby() {
         navigate(
             `/${comp}/${lettr}/${key}/room/${actualMeetingId}?name=${encodeURIComponent(
                 finalName
-            )}&role=${role}`
+            )}&role=${role}&mic=${micOn}&video=${videoOn}`
         );
     };
 

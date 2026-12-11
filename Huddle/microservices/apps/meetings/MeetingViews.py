@@ -223,6 +223,19 @@ def get_user_by_identifier(product, uuid_value, name=None, email=None):
             user = User.objects.filter(id=uuid_value).first()
         return user
 
+
+def get_or_create_product_user(product, email, defaults=None):
+    """Return an existing user for (product, email) or create one, tolerating duplicates."""
+    user = (
+        User.objects.filter(product=product, email__iexact=email)
+        .order_by("created_at")
+        .first()
+    )
+    if user:
+        return user, False
+    return User.objects.create(product=product, email=email, **(defaults or {})), True
+
+
 class ScheduleMeetingView(APIView):
     def post(self, request):
         valid_api_key_obj = getattr(request, 'api_key_obj', None)
@@ -260,7 +273,7 @@ class ScheduleMeetingView(APIView):
             scheduled_end_dt = scheduled_dt + datetime.timedelta(hours=1) if scheduled_dt else None
 
         # Get or Create Host User
-        user, created = User.objects.get_or_create(
+        user, created = get_or_create_product_user(
             product=product,
             email=email,
             defaults={
@@ -287,7 +300,7 @@ class ScheduleMeetingView(APIView):
 )  
         # Create Participants
         for participant_email in participant_emails:
-            participant_user, _ = User.objects.get_or_create(
+            participant_user, _ = get_or_create_product_user(
                 product=product,
                 email=participant_email,
                 defaults={
@@ -530,9 +543,23 @@ class ParticipantStateView(APIView):
                 user = User.objects.filter(product=meeting.product, external_user_id=user_id).first()
 
             if not user:
-                return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
+                return Response({
+                    "data": {
+                        "mic_on": True,
+                        "video_on": True,
+                        "hand_raised": False
+                    }
+                })
 
-            state = ParticipantState.objects.get(meeting=meeting, user=user)
+            state = ParticipantState.objects.filter(meeting=meeting, user=user).first()
+            if not state:
+                return Response({
+                    "data": {
+                        "mic_on": True,
+                        "video_on": True,
+                        "hand_raised": False
+                    }
+                })
 
             return Response({
                 "data": {

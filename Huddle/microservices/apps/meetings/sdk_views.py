@@ -12,6 +12,7 @@ from .livekit_utils import generate_join_token
 from .MeetingViews import (
     generate_meeting_code,
     get_meeting_by_identifier,
+    get_or_create_product_user,
     is_user_invited_to_scheduled_meeting,
 )
 from .models import Meeting, MeetingParticipant, User
@@ -266,7 +267,7 @@ class SdkScheduleMeetingView(APIView):
             str(e).strip() for e in participant_emails if isinstance(e, str) and "@" in e
         ]
         for participant_email in clean_emails:
-            p_user, _ = User.objects.get_or_create(
+            p_user, _ = get_or_create_product_user(
                 product=product,
                 email=participant_email,
                 defaults={
